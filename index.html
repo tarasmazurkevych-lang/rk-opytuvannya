@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>РК Опитування</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, Roboto, sans-serif; background: #f4f1ec; color: #222; padding: 16px; max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 18px; color: #8b1a1a; margin-bottom: 12px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  label { display: block; font-size: 13px; color: #666; margin: 8px 0 4px; }
+  select, input, textarea { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; background: #fff; }
+  textarea { min-height: 60px; }
+  .qlist { font-size: 13px; line-height: 1.5; color: #444; }
+  .qlist li { margin-bottom: 4px; }
+  .qlist .req { font-weight: 600; }
+  #recBtn { width: 100%; padding: 18px; font-size: 18px; font-weight: 700; border: none; border-radius: 12px; color: #fff; background: #8b1a1a; }
+  #recBtn.recording { background: #c0392b; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .7; } }
+  #timer { text-align: center; font-size: 28px; font-variant-numeric: tabular-nums; margin: 10px 0; color: #8b1a1a; }
+  #sendBtn { width: 100%; padding: 16px; font-size: 17px; font-weight: 700; border: none; border-radius: 12px; color: #fff; background: #1a7a3a; margin-top: 10px; }
+  #sendBtn:disabled, #recBtn:disabled { opacity: .5; }
+  #status { text-align: center; font-size: 14px; margin-top: 10px; min-height: 20px; }
+  #status.err { color: #c0392b; }
+  #status.ok { color: #1a7a3a; }
+  audio { width: 100%; margin-top: 10px; }
+  .hidden { display: none; }
+  .toggle { font-size: 13px; color: #8b1a1a; text-decoration: underline; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>РК Опитування — нова точка</h1>
+
+<div class="card">
+  <label>Когорта</label>
+  <select id="cohort"></select>
+  <label>Респондент №</label>
+  <input id="respondent" type="number" inputmode="numeric" placeholder="1, 2, 3...">
+  <label id="meta1Label"></label>
+  <select id="meta1"><option>Чоловік</option><option>Жінка</option></select>
+  <input id="meta1txt" class="hidden" placeholder="напр. Львів">
+  <label id="meta2Label"></label>
+  <input id="meta2" placeholder="напр. 40-50">
+</div>
+
+<div class="card">
+  <span class="toggle" onclick="document.getElementById('qbox').classList.toggle('hidden')">Показати / сховати питання-шпаргалку</span>
+  <ol id="qbox" class="qlist hidden" style="margin-top:8px; padding-left:18px;"></ol>
+</div>
+
+<div class="card">
+  <button id="recBtn">🎙️ Почати запис</button>
+  <div id="timer">00:00</div>
+  <audio id="player" controls class="hidden"></audio>
+  <button id="sendBtn" class="hidden">📤 Відправити</button>
+  <label style="margin-top:10px;">Нотатки інтервʼюера (необовʼязково)</label>
+  <textarea id="notes" placeholder="реакція, контекст, скептицизм..."></textarea>
+  <div id="status"></div>
+</div>
+
+<script>
+const ENDPOINT = 'https://script.google.com/macros/s/AKfycby3e1CWElFKGzMw6NrMQZKjS_PbG90Eu-y7kwW6yzfJnJIQubG75tSQr49nY2ZGpo0i/exec';
+
+const COHORTS = {
+  '1': { title: 'Працівники заводу', meta: ['Стать', 'Приблизний вік'], questions: [
+    'Як часто купує щось у будці? (рази на тиждень)',
+    'Купує для себе чи додому?',
+    'Де ще купує продукти по дорозі додому після зміни?',
+    'Чого не вистачає в поточному асортименті будки? ★',
+    'Чи знає, що продукти виготовлені прямо на цьому заводі?',
+    'Якби тут був нормальний магазин — що б купував регулярно?',
+    'Ціна чи якість важливіша при виборі ковбаси/м\'яса?',
+    'Що б змусило заходити частіше або витрачати більше?' ] },
+  '2': { title: 'Жителі Підбірців', meta: ['Стать', 'Приблизний вік'], questions: [
+    'Де зараз купує продукти і як часто їздить туди?',
+    'Скільки часу займає дорога до магазину?',
+    'Які продукти купує найчастіше? (м\'ясо, хліб, молочка, овочі...)',
+    'Якби поряд відкрилась Родинна ковбаска — чи заходив би? Що б брав? ★',
+    'Що обов\'язково має бути в асортименті, щоб це був "його" магазин?',
+    'Коли зручніше купувати — вранці, вдень чи ввечері?',
+    'Важлива ціна чи що продукт якісний і місцевий?',
+    'Чи чув про бренд Родинна ковбаска? Що знає?' ] },
+  '3': { title: 'Жителі Винників', meta: ['Стать', 'Приблизний вік'], questions: [
+    'Де купує м\'ясо/ковбасні вироби — супермаркет, ринок, спеціалізований магазин?',
+    'Чому саме там? Що найважливіше при виборі? (ціна/якість/зручність/склад)',
+    'Чи їздить спеціально за якимось продуктом? (молоко з ферми, хліб з пекарні)',
+    'Якби за 7-10 хв був магазин з м\'ясом прямо з заводу — поїхав би? За чим саме? ★',
+    'Що має бути "ексклюзивним", щоб поїхав цілеспрямовано?',
+    'Ціна на 15-20% вища ніж АТБ, але з власної ферми без хімії — купив би?',
+    'Чи знає бренд Родинна ковбаска? Перша асоціація?',
+    'Як би дізнався про новий магазин? (Instagram, сарафан, вивіска...)' ] },
+  '4': { title: 'Авто-трафік (кільцева)', meta: ['Звідки їде', 'Куди їде'], questions: [
+    'Як часто їздить цією дорогою? (щодня / кілька разів на тиждень / рідко)',
+    'Чому зупинився зараз — що шукав?',
+    'Зупинявся б біля магазину м\'яса/ковбаси, якби він був видимий і зручний? Що значить "зручний"?',
+    'Що б купив за зупинку на 3-5 хвилин? (снеки, ковбаса, готова їжа, м\'ясо додому) ★',
+    'Скільки часу готовий витратити на таку зупинку?',
+    'Що важливіше при спонтанній зупинці: видно здалеку / легко заїхати / швидко вийти?',
+    'Чи купує їжу "в дорогу" на АЗС або подібних місцях?',
+    'Чи знає бренд Родинна ковбаска? Зупинився б саме до них?' ] }
+};
+
+const $ = id => document.getElementById(id);
+let mediaRecorder = null, chunks = [], blob = null, mimeType = '', timerInt = null, seconds = 0;
+
+// --- когорти ---
+const sel = $('cohort');
+Object.keys(COHORTS).forEach(k => {
+  const o = document.createElement('option');
+  o.value = k; o.textContent = 'Когорта ' + k + ' — ' + COHORTS[k].title;
+  sel.appendChild(o);
+});
+function renderCohort() {
+  const c = COHORTS[sel.value];
+  $('meta1Label').textContent = c.meta[0];
+  $('meta2Label').textContent = c.meta[1];
+  const isC4 = sel.value === '4';
+  $('meta1').classList.toggle('hidden', isC4);
+  $('meta1txt').classList.toggle('hidden', !isC4);
+  $('meta2').placeholder = isC4 ? 'напр. Тернопіль' : 'напр. 40-50';
+  $('qbox').innerHTML = c.questions.map(q =>
+    '<li' + (q.includes('★') ? ' class="req"' : '') + '>' + q.replace(' ★','') + (q.includes('★') ? ' *' : '') + '</li>').join('');
+}
+sel.onchange = renderCohort;
+renderCohort();
+
+// --- запис ---
+function pickMime() {
+  const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+  for (const m of list) if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+  return '';
+}
+
+$('recBtn').onclick = async () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') { mediaRecorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mimeType = pickMime();
+    mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 32000 } : undefined);
+    chunks = []; blob = null; seconds = 0;
+    $('player').classList.add('hidden'); $('sendBtn').classList.add('hidden');
+    setStatus('', '');
+    mediaRecorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      clearInterval(timerInt);
+      blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
+      $('player').src = URL.createObjectURL(blob);
+      $('player').classList.remove('hidden');
+      $('sendBtn').classList.remove('hidden');
+      $('recBtn').textContent = '🎙️ Записати заново';
+      $('recBtn').classList.remove('recording');
+    };
+    mediaRecorder.start();
+    $('recBtn').textContent = '⏹ Зупинити запис';
+    $('recBtn').classList.add('recording');
+    timerInt = setInterval(() => {
+      seconds++;
+      $('timer').textContent = String(Math.floor(seconds/60)).padStart(2,'0') + ':' + String(seconds%60).padStart(2,'0');
+    }, 1000);
+  } catch (e) {
+    setStatus('Немає доступу до мікрофона: ' + e.message, 'err');
+  }
+};
+
+// --- відправка ---
+$('sendBtn').onclick = () => {
+  if (!blob) return;
+  if (!$('respondent').value) { setStatus('Вкажіть № респондента', 'err'); return; }
+  $('sendBtn').disabled = true; $('recBtn').disabled = true;
+  setStatus('⏳ Завантаження і обробка (до 1-2 хв)... Не закривайте сторінку', '');
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const b64 = reader.result.split(',')[1];
+    const isC4 = sel.value === '4';
+    try {
+      const resp = await fetch(ENDPOINT, {
+        method: 'POST',
+        body: JSON.stringify({
+          cohort: sel.value,
+          respondent: $('respondent').value,
+          meta1: isC4 ? $('meta1txt').value : $('meta1').value,
+          meta2: $('meta2').value,
+          notes: $('notes').value,
+          audioB64: b64,
+          mimeType: blob.type || mimeType || 'audio/webm',
+          durationSec: seconds
+        })
+      });
+      const res = await resp.json();
+      setStatus(res.status === 'OK' ? '✅ Збережено і розібрано по колонках' : '⚠️ ' + res.status, res.status === 'OK' ? 'ok' : 'err');
+      if (res.status === 'OK') resetForm();
+    } catch (err) {
+      setStatus('❌ Помилка мережі: ' + err.message + '. Спробуйте «Відправити» ще раз — запис не втрачено.', 'err');
+    }
+    $('sendBtn').disabled = false; $('recBtn').disabled = false;
+  };
+  reader.readAsDataURL(blob);
+};
+
+function resetForm() {
+  blob = null; chunks = [];
+  $('respondent').value = String((parseInt($('respondent').value) || 0) + 1);
+  $('meta2').value = ''; $('notes').value = '';
+  $('player').classList.add('hidden'); $('sendBtn').classList.add('hidden');
+  $('recBtn').textContent = '🎙️ Почати запис';
+  $('timer').textContent = '00:00';
+}
+
+function setStatus(msg, cls) { const s = $('status'); s.textContent = msg; s.className = cls; }
+</script>
+</body>
+</html>
